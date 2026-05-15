@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Charged Conducting Sphere Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #fdfbf7; font-family: 'Architects Daughter', cursive; color: #333; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        
+        /* Sketchy UI Styles */
+        .sketchy-panel {
+            position: absolute;
+            background: #fff;
+            border: 2px solid #000;
+            border-radius: 5px 25px 5px 25px / 25px 5px 25px 5px;
+            padding: 15px;
+            box-shadow: 4px 4px 0px rgba(0,0,0,0.8);
+            z-index: 10;
+        }
+        
+        /* Top Left Controls */
+        #ui-panel {
+            top: 15px; left: 15px;
+            width: 320px;
+            max-height: calc(100vh - 160px);
+            overflow-y: auto;
+        }
+
+        /* Bottom Math Panel */
+        #equations-panel {
+            top: auto; 
+            bottom: 25px; 
+            left: 50%;
+            transform: translateX(-50%);
+            width: max-content;
+            max-width: 90vw;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2rem;
+            align-items: center;
+            justify-content: center;
+            padding: 15px 30px;
+            z-index: 20;
+        }
+
+        .sketchy-btn {
+            background: #fff;
+            border: 2px solid #000;
+            border-radius: 15px 5px 15px 5px / 5px 15px 5px 15px;
+            padding: 5px 10px;
+            cursor: pointer;
+            transition: all 0.1s;
+            font-family: 'Architects Daughter', cursive;
+            font-weight: bold;
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.8);
+        }
+        .sketchy-btn:active {
+            box-shadow: 0px 0px 0px rgba(0,0,0,0.8);
+            transform: translate(2px, 2px);
+        }
+        .sketchy-btn.active {
+            background: #ddd;
+            box-shadow: 1px 1px 0px rgba(0,0,0,0.8);
+            transform: translate(1px, 1px);
+        }
+        .sketchy-slider {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+            border: 2px solid #000;
+            border-radius: 10px;
+            height: 10px;
+        }
+        .sketchy-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px; width: 10px;
+            background: #000;
+            cursor: pointer;
+            border-radius: 2px;
+        }
+        canvas#graphCanvas {
+            width: 100%;
+            height: 120px;
+            border: 2px solid #000;
+            border-radius: 10px 5px 10px 5px / 5px 10px 5px 10px;
+            margin-top: 10px;
+        }
+        
+        /* Math & Fraction Styling */
+        .math-font {
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 1.6rem;
+            line-height: 1;
+        }
+        .fraction { 
+            display: inline-flex; 
+            flex-direction: column; 
+            align-items: center; 
+            vertical-align: middle; 
+            margin: 0 6px; 
+        }
+        .fraction .numerator { 
+            border-bottom: 2px solid currentColor; 
+            padding: 0 4px; 
+            min-width: 1.5rem;
+            text-align: center;
+        }
+        .fraction .denominator { 
+            padding: 0 4px; 
+            min-width: 1.5rem;
+            text-align: center;
+        }
+
+        /* Animated Handwritten Cross over Q */
+        .cross-svg {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(1.6);
+            width: 1.5em; height: 1.5em;
+            pointer-events: none;
+        }
+        .cross-path {
+            stroke-dasharray: 100;
+            stroke-dashoffset: 100;
+            transition: stroke-dashoffset 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .active-cross .cross-path {
+            stroke-dashoffset: 0;
+        }
+        .active-cross .cross-path:nth-child(2) {
+            transition-delay: 0.15s; /* Delays the second stroke of the X for a drawn effect */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- Top Left Sketchy Controls Panel -->
+    <div id="ui-panel" class="sketchy-panel text-sm">
+        <h1 class="text-xl font-bold mb-1 border-b-2 border-black pb-1">Conducting Sphere</h1>
+        <p class="mb-3 text-xs leading-tight">Explore the field & potential. Adjust the distance (<i>r</i>).</p>
+        
+        <div class="mb-3">
+            <label class="block font-bold mb-1">Distance (<i>r</i>): <span id="r-readout">10.0</span></label>
+            <input type="range" id="distanceSlider" class="sketchy-slider" min="0" max="15" step="0.1" value="10">
+        </div>
+
+        <div class="flex gap-2 mb-3">
+            <button id="btn-surface" class="sketchy-btn active flex-1 text-xs">Surface Charges</button>
+            <button id="btn-point" class="sketchy-btn flex-1 text-xs">Point Charge</button>
+        </div>
+
+        <div class="mb-3 border-t-2 border-black pt-2">
+            <div class="flex justify-between font-bold text-red-600">
+                <span>E-Field:</span> <span id="e-val">0.00</span>
+            </div>
+            <p id="e-desc" class="text-xs text-gray-700 h-8 leading-tight"></p>
+        </div>
+
+        <div class="mb-2 border-t-2 border-black pt-2">
+            <div class="flex justify-between font-bold text-blue-600">
+                <span>Potential (<i>V</i>):</span> <span id="v-val">0.00</span>
+            </div>
+            <p id="v-desc" class="text-xs text-gray-700 h-8 leading-tight"></p>
+        </div>
+
+        <div class="border-t-2 border-black pt-2">
+            <label class="font-bold">Graph (<i>V</i> & <i>E</i> vs <i>r</i>)</label>
+            <canvas id="graphCanvas" width="280" height="120"></canvas>
+            <div class="flex justify-between text-xs mt-1">
+                <span class="text-blue-600 font-bold">- Potential (<i>V</i>)</span>
+                <span class="text-red-600 font-bold">- E-Field (<i>E</i>)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Center Equations Panel (Math Font) -->
+    <div id="equations-panel" class="sketchy-panel">
+        
+        <!-- E-Field Equation -->
+        <div class="math-font text-red-700 flex items-center">
+            <span class="font-bold italic mr-1">E</span> = k &middot; 
+            <div class="fraction">
+                <span class="numerator relative inline-block">
+                    <span id="e-num-q" class="italic transition-opacity duration-300">Q</span>
+                    <!-- SVG for the animated drawing of the X -->
+                    <svg id="q-cross" class="cross-svg" viewBox="0 0 100 100">
+                        <path class="cross-path" d="M 25 25 L 75 75" stroke="#dc2626" stroke-width="10" stroke-linecap="round"></path>
+                        <path class="cross-path" d="M 75 25 L 25 75" stroke="#dc2626" stroke-width="10" stroke-linecap="round"></path>
+                    </svg>
+                </span>
+                <span class="denominator italic" id="e-den">r&sup2;</span>
+            </div>
+            <span id="e-result" class="font-bold ml-1 transition-all duration-300 w-12"></span>
+        </div>
+
+        <!-- Visual Divider -->
+        <div class="hidden sm:block w-px h-10 bg-black opacity-30"></div>
+
+        <!-- Potential Equation -->
+        <div class="math-font text-blue-700 flex items-center">
+            <span class="font-bold italic mr-1">V</span> = k &middot; 
+            <div class="fraction">
+                <span class="numerator italic">Q</span>
+                <span class="denominator italic font-bold" id="v-den">r</span>
+            </div>
+            <span id="v-result" class="font-bold ml-1 transition-all duration-300 whitespace-nowrap"></span>
+        </div>
+
+    </div>
+
+    <script>
+        // --- 1. Three.js Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0xfdfbf7, 0.02); // Match light paper bg
+        scene.background = new THREE.Color(0xfdfbf7);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(15, 10, 20);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enablePan = false; // Disable panning per user request
+        controls.minDistance = 6;   // Prevent zooming completely inside geometry 
+        controls.maxDistance = 40;  // Limit zoom out
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffffff, 1);
+        pointLight.position.set(10, 20, 10);
+        scene.add(pointLight);
+
+        // --- 2. Physics Constants & Objects ---
+        const R = 5; // Radius of conducting sphere
+        const Q = 100; // Total charge (arbitrary units)
+        const k = 1; // Coulomb constant (simplified for visual scaling)
+
+        // The Main Conducting Sphere (Translucent glass look)
+        const sphereGeo = new THREE.SphereGeometry(R, 64, 64);
+        const sphereMat = new THREE.MeshPhysicalMaterial({
+            color: 0x94a3b8,
+            metalness: 0.2,
+            roughness: 0.1,
+            transmission: 0.8, // glass-like
+            transparent: true,
+            opacity: 1,
+            side: THREE.DoubleSide
+        });
+        const mainSphere = new THREE.Mesh(sphereGeo, sphereMat);
+        scene.add(mainSphere);
+
+        // Grid/Axes for reference (Updated for light theme)
+        const gridHelper = new THREE.GridHelper(30, 30, 0xaaaaaa, 0xdddddd);
+        gridHelper.position.y = -R - 2;
+        scene.add(gridHelper);
+
+        // Charge Representation Groups
+        const surfaceCharges = new THREE.Group();
+        const centerCharge = new THREE.Group();
+        scene.add(surfaceCharges);
+        scene.add(centerCharge);
+
+        // Create Surface Charges (Fibonacci sphere algorithm for even distribution)
+        const numCharges = 150;
+        const chargeGeo = new THREE.SphereGeometry(0.15, 8, 8);
+        const positiveMat = new THREE.MeshBasicMaterial({ color: 0xef4444 }); // Red for positive
+
+        for (let i = 0; i < numCharges; i++) {
+            const phi = Math.acos(1 - 2 * (i + 0.5) / numCharges);
+            const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+            
+            const x = R * Math.cos(theta) * Math.sin(phi);
+            const y = R * Math.sin(theta) * Math.sin(phi);
+            const z = R * Math.cos(phi);
+            
+            const c = new THREE.Mesh(chargeGeo, positiveMat);
+            c.position.set(x, y, z);
+            surfaceCharges.add(c);
+        }
+
+        // Create Center Point Charge (Mathematical Equivalent)
+        const centerMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), positiveMat);
+        
+        // Add a glowing aura to the center point
+        const auraGeo = new THREE.SphereGeometry(1.2, 32, 32);
+        const auraMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.3 });
+        const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+        centerCharge.add(centerMesh);
+        centerCharge.add(auraMesh);
+        centerCharge.visible = false; // Hidden by default
+
+        // Test Charge (Blue)
+        const testChargeGeo = new THREE.SphereGeometry(0.3, 16, 16);
+        const testChargeMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+        const testCharge = new THREE.Mesh(testChargeGeo, testChargeMat);
+        scene.add(testCharge);
+
+        // Electric Field Vector Arrow
+        const arrowDir = new THREE.Vector3(1, 0, 0);
+        const arrowOrigin = new THREE.Vector3(0, 0, 0);
+        const arrowColor = 0xef4444; // Red arrow for Force/Field
+        const eFieldArrow = new THREE.ArrowHelper(arrowDir, arrowOrigin, 2, arrowColor, 0.5, 0.3);
+        testCharge.add(eFieldArrow); // Attach arrow directly to the test charge
+
+        // --- 3. Interaction & Logic ---
+        const slider = document.getElementById('distanceSlider');
+        const rReadout = document.getElementById('r-readout');
+        const eVal = document.getElementById('e-val');
+        const vVal = document.getElementById('v-val');
+        const eDesc = document.getElementById('e-desc');
+        const vDesc = document.getElementById('v-desc');
+        
+        const btnSurface = document.getElementById('btn-surface');
+        const btnPoint = document.getElementById('btn-point');
+
+        const graphCanvas = document.getElementById('graphCanvas');
+        const ctx = graphCanvas.getContext('2d');
+        
+        // Equation Elements
+        const qCross = document.getElementById('q-cross');
+        const eNumQ = document.getElementById('e-num-q');
+        const eDen = document.getElementById('e-den');
+        const eResult = document.getElementById('e-result');
+        const vDen = document.getElementById('v-den');
+        const vResult = document.getElementById('v-result');
+
+        // View Toggles
+        btnSurface.addEventListener('click', () => {
+            surfaceCharges.visible = true;
+            centerCharge.visible = false;
+            btnSurface.classList.add('active');
+            btnPoint.classList.remove('active');
+        });
+
+        btnPoint.addEventListener('click', () => {
+            surfaceCharges.visible = false;
+            centerCharge.visible = true;
+            btnPoint.classList.add('active');
+            btnSurface.classList.remove('active');
+        });
+
+        function drawGraph(currentR) {
+            const width = graphCanvas.width;
+            const height = graphCanvas.height;
+            ctx.clearRect(0, 0, width, height);
+
+            // Scale mappings
+            const rMax = 15;
+            const mapX = (r) => (r / rMax) * width;
+            const maxV = k * Q / R;
+            const maxE = k * Q / (R * R);
+            const mapY_V = (v) => height - (v / maxV) * height * 0.8;
+            const mapY_E = (e) => height - (e / maxE) * height * 0.8;
+
+            // Draw axes
+            ctx.strokeStyle = '#aaa';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, height - 1); ctx.lineTo(width, height - 1);
+            // vertical line for the sphere surface
+            ctx.moveTo(mapX(R), 0); ctx.lineTo(mapX(R), height);
+            ctx.stroke();
+
+            // Draw V Curve (Blue)
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (let x = 0; x <= rMax; x += 0.1) {
+                let v = (x <= R) ? (k * Q / R) : (k * Q / x);
+                if (x === 0) ctx.moveTo(mapX(x), mapY_V(v));
+                else ctx.lineTo(mapX(x), mapY_V(v));
+            }
+            ctx.stroke();
+
+            // Draw E Curve (Red)
+            ctx.strokeStyle = '#dc2626';
+            ctx.beginPath();
+            for (let x = 0; x <= rMax; x += 0.1) {
+                let e = (x <= R) ? 0 : (k * Q / (x * x));
+                if (x === 0) ctx.moveTo(mapX(x), mapY_E(e));
+                else ctx.lineTo(mapX(x), mapY_E(e));
+            }
+            ctx.stroke();
+
+            // Current position marker
+            const cx = mapX(currentR);
+            ctx.strokeStyle = '#000';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(cx, 0); ctx.lineTo(cx, height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(cx, height - 5, 3, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        function updatePhysics() {
+            const r = parseFloat(slider.value);
+            rReadout.innerText = r.toFixed(1);
+            
+            // Move test charge along X axis
+            testCharge.position.set(r, 0, 0);
+
+            let E = 0;
+            let V = 0;
+
+            if (r > R) {
+                // OUTSIDE the sphere
+                E = k * Q / (r * r);
+                V = k * Q / r;
+                
+                eFieldArrow.visible = true;
+                const arrowLength = Math.max(0.5, E * 1.5);
+                eFieldArrow.setLength(arrowLength, arrowLength * 0.2, arrowLength * 0.1);
+
+                eDesc.innerText = "Outside (r > R): Field drops off as 1/r². Acts like a point charge.";
+                vDesc.innerText = "Outside (r > R): Potential drops off as 1/r.";
+                
+                // MATH: Outside - Standard Formulas
+                qCross.classList.remove('active-cross');
+                eNumQ.classList.remove('opacity-40');
+                eDen.innerHTML = 'r&sup2;';
+                eResult.innerText = '';
+                vDen.innerHTML = 'r';
+                vResult.innerText = '';
+                
+            } else if (r === R) {
+                // EXACTLY ON SURFACE
+                E = 0; // Field inside is zero, at surface it's a boundary condition. Let's mark it 0 here for the test charge crossing.
+                V = k * Q / R; 
+                eFieldArrow.visible = false;
+                
+                eDesc.innerText = "At Surface (r = R): Field drops right at the boundary.";
+                vDesc.innerText = "At Surface (r = R): Potential is exactly kQ/R.";
+
+                // MATH: Surface
+                qCross.classList.remove('active-cross');
+                eNumQ.classList.remove('opacity-40');
+                eDen.innerHTML = 'R&sup2;';
+                eResult.innerText = '';
+                vDen.innerHTML = 'R';
+                vResult.innerText = ' = Max';
+
+            } else {
+                // INSIDE the sphere
+                E = 0;
+                V = k * Q / R; 
+                
+                eFieldArrow.visible = false;
+
+                eDesc.innerText = "Inside (r < R): Field is ZERO. All surface pulls cancel each other out.";
+                vDesc.innerText = "Inside (r < R): No work required to move here. Potential remains constant.";
+
+                // MATH: Inside - Animated Cross and Const substitution
+                qCross.classList.add('active-cross');  // Triggers the drawing animation
+                eNumQ.classList.add('opacity-40');     // Dims the Q
+                eDen.innerHTML = 'r&sup2;';
+                eResult.innerText = ' = 0';
+                vDen.innerHTML = 'R';
+                vResult.innerText = ' = Constant';
+            }
+
+            eVal.innerText = E.toFixed(2);
+            vVal.innerText = V.toFixed(2);
+
+            drawGraph(r);
+
+            const maxV = k * Q / R;
+            const scale = 1 + (V / maxV) * 0.5;
+            testCharge.scale.set(scale, scale, scale);
+        }
+
+        slider.addEventListener('input', updatePhysics);
+
+        // Handle Window Resize
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Animation Loop
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            // Slowly rotate the charges for visual effect
+            if(surfaceCharges.visible) {
+                surfaceCharges.rotation.y += 0.002;
+                surfaceCharges.rotation.z += 0.001;
+            }
+            if(centerCharge.visible) {
+                auraMesh.scale.x = 1 + Math.sin(Date.now() * 0.005) * 0.1;
+                auraMesh.scale.y = 1 + Math.sin(Date.now() * 0.005) * 0.1;
+                auraMesh.scale.z = 1 + Math.sin(Date.now() * 0.005) * 0.1;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Initialize
+        updatePhysics();
+        animate();
+
+    </script>
+</body>
+</html>
